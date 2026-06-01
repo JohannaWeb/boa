@@ -47,6 +47,8 @@ mod call_frame;
 mod code_block;
 mod completion_record;
 mod inline_cache;
+#[cfg(feature = "jit")]
+mod jit;
 mod runtime_limits;
 
 pub(crate) mod opcode;
@@ -960,8 +962,9 @@ impl Context {
             .bytecode
             .bytes
             .get(self.vm.frame().pc as usize)
+            .copied()
         {
-            let opcode = Opcode::decode(*byte);
+            let opcode = Opcode::decode(byte);
 
             match self.execute_one(
                 |context, opcode| {
@@ -993,8 +996,19 @@ impl Context {
             .bytecode
             .bytes
             .get(self.vm.frame().pc as usize)
+            .copied()
         {
-            let opcode = Opcode::decode(*byte);
+            #[cfg(feature = "jit")]
+            if self.vm.frame().pc == 0
+                && let Some(result) = self.try_run_jit()
+            {
+                match result {
+                    ControlFlow::Continue(()) => continue,
+                    ControlFlow::Break(value) => return value,
+                }
+            }
+
+            let opcode = Opcode::decode(byte);
 
             match self.execute_one(
                 |context, opcode| {
@@ -1011,6 +1025,40 @@ impl Context {
         }
 
         CompletionRecord::Throw(JsError::from_native(JsNativeError::error()))
+    }
+
+    #[cfg(feature = "jit")]
+    fn try_run_jit(&mut self) -> Option<ControlFlow<CompletionRecord>> {
+        let frame = self.vm.frame();
+        if frame.construct() || frame.exit_early() {
+            return None;
+        }
+        #[cfg(feature = "trace")]
+        if self.vm.trace || frame.code_block().traceable() {
+            return None;
+        }
+
+        let code_block = frame.code_block().clone();
+        let compiled = {
+            if let Some(compiled) = code_block.jit.borrow().clone() {
+                compiled
+            } else {
+                if code_block.jit_attempted.get() {
+                    return None;
+                }
+                code_block.jit_attempted.set(true);
+
+                let compiled = std::rc::Rc::new(jit::compile(&code_block)?);
+                *code_block.jit.borrow_mut() = Some(compiled.clone());
+                compiled
+            }
+        };
+
+        // SAFETY: The compiled function was generated from the active code block
+        // with a no-argument `extern "C" fn() -> f64` signature.
+        let result = unsafe { compiled.call() };
+        self.vm.set_return_value(JsValue::new(result));
+        Some(self.handle_return())
     }
 
     /// Checks if we haven't exceeded the defined runtime limits.

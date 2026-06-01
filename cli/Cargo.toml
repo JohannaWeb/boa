@@ -44,6 +44,7 @@ default = [
 dhat = ["dep:dhat"]
 fast-allocator = ["dep:mimalloc-safe", "dep:jemallocator"]
 fetch = ["boa_runtime/fetch", "boa_runtime/reqwest-blocking"]
+jit = ["boa_engine/jit"]
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 jemallocator = { workspace = true, optional = true }

@@ -15,6 +15,9 @@ use boa_ast::scope::{BindingLocator, Scope};
 use boa_gc::{Finalize, Gc, Trace, empty_trace};
 use itertools::Itertools;
 use std::{cell::Cell, fmt::Display, fmt::Write as _};
+
+#[cfg(feature = "jit")]
+use std::{cell::RefCell, rc::Rc};
 use thin_vec::ThinVec;
 
 use super::{
@@ -22,6 +25,9 @@ use super::{
     opcode::{Address, Bytecode, Instruction, InstructionIterator},
     source_info::{SourceInfo, SourceMap, SourcePath},
 };
+
+#[cfg(feature = "jit")]
+use super::jit::CompiledFunction;
 
 bitflags! {
     /// Flags for [`CodeBlock`].
@@ -172,6 +178,16 @@ pub struct CodeBlock {
     #[cfg(feature = "trace")]
     #[unsafe_ignore_trace]
     pub(crate) traced: Cell<bool>,
+
+    /// Lazily compiled native code for this code block.
+    #[cfg(feature = "jit")]
+    #[unsafe_ignore_trace]
+    pub(crate) jit: RefCell<Option<Rc<CompiledFunction>>>,
+
+    /// Whether JIT compilation has already been attempted for this code block.
+    #[cfg(feature = "jit")]
+    #[unsafe_ignore_trace]
+    pub(crate) jit_attempted: Cell<bool>,
 }
 
 /// ---- `CodeBlock` public API ----
@@ -204,6 +220,10 @@ impl CodeBlock {
             debug_id: CodeBlock::get_next_codeblock_id(),
             #[cfg(feature = "trace")]
             traced: Cell::new(false),
+            #[cfg(feature = "jit")]
+            jit: RefCell::new(None),
+            #[cfg(feature = "jit")]
+            jit_attempted: Cell::new(false),
         }
     }
 

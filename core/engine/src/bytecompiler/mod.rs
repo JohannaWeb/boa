@@ -2763,6 +2763,10 @@ impl<'ctx> ByteCompiler<'ctx> {
             debug_id: CodeBlock::get_next_codeblock_id(),
             #[cfg(feature = "trace")]
             traced: Cell::new(false),
+            #[cfg(feature = "jit")]
+            jit: std::cell::RefCell::new(None),
+            #[cfg(feature = "jit")]
+            jit_attempted: Cell::new(false),
         }
     }
 
